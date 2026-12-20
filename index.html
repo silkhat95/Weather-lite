@@ -1,0 +1,377 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>超軽量ライブ天気モニター</title>
+<style>
+  body { background:#0d0d0f; color:#fff; font-family:sans-serif; text-align:center; padding:12px 8px; margin:0; }
+  .controls { max-width:640px; margin:0 auto 10px auto; display:flex; justify-content:space-between; align-items:center; background:#1c1c1e; padding:10px 14px; border-radius:10px; box-sizing:border-box; }
+  .gps-label { display:flex; align-items:center; gap:10px; font-size:16px; font-weight:bold; cursor:pointer; padding:4px 0; }
+  .gps-label input[type="checkbox"] { width:22px; height:22px; accent-color:#007aff; cursor:pointer; }
+  button { font-size:14px; font-weight:bold; padding:10px 16px; background:#007aff; color:#fff; border:none; border-radius:8px; cursor:pointer; }
+  button:active { opacity:0.8; }
+  #info-bar { font-size:13px; color:#a1a1aa; margin-bottom:8px; line-height:1.4; min-height:20px; transition:color 0.2s; }
+  #info-bar.error { color:#ff6b6b; font-weight:bold; }
+  canvas { display:none; }
+  video { width:100%; max-width:640px; height:auto; border-radius:12px; background:#161618; box-shadow:0 4px 20px rgba(0,0,0,0.6); }
+</style>
+</head>
+<body>
+  <div class="controls">
+    <label class="gps-label" for="chk-gps">
+      <input type="checkbox" id="chk-gps">
+      <span>📍 現在地を使用する</span>
+    </label>
+    <button id="btn-refresh">手動更新</button>
+  </div>
+  <div id="info-bar">データ読み込み中...</div>
+
+  <canvas id="c" width="640" height="480"></canvas>
+  <video id="v" playsinline muted autoplay controls></video>
+
+<script>
+const DEFAULT_LAT = 34.6121;
+const DEFAULT_LON = 135.6329;
+
+let currentLat = DEFAULT_LAT;
+let currentLon = DEFAULT_LON;
+let locationLabel = "大阪府（デフォルト）";
+
+const c = document.getElementById('c');
+const ctx = c.getContext('2d');
+const v = document.getElementById('v');
+const chkGps = document.getElementById('chk-gps');
+const infoBar = document.getElementById('info-bar');
+
+let weatherData = null;
+let updateTimeStr = "--:--";
+let timerId = null;
+let errorLockUntil = 0; // エラー表示を上書きしないためのロック期限
+
+try {
+  if (localStorage.getItem('use_gps_mode') === 'true') {
+    chkGps.checked = true;
+  }
+} catch (e) {}
+
+function setInfoText(text, isError = false, holdMs = 0) {
+  if (!isError && Date.now() < errorLockUntil) {
+    return; // エラー表示のロック期間中は通常メッセージで上書きしない
+  }
+  infoBar.innerText = text;
+  if (isError) {
+    infoBar.classList.add('error');
+    if (holdMs > 0) {
+      errorLockUntil = Date.now() + holdMs;
+      setTimeout(() => {
+        if (Date.now() >= errorLockUntil) {
+          infoBar.classList.remove('error');
+          infoBar.innerText = `${locationLabel} | 緯度 ${currentLat} / 経度 ${currentLon} (更新 ${updateTimeStr})`;
+        }
+      }, holdMs);
+    }
+  } else {
+    infoBar.classList.remove('error');
+  }
+}
+
+function buildApiUrl(lat, lon) {
+  return "https://" + "api.open-meteo.com/v1/forecast" +
+    `?latitude=${lat}&longitude=${lon}` +
+    "&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max" +
+    "&hourly=temperature_2m,weather_code,precipitation_probability" +
+    "&models=jma_seamless" +
+    "&current=temperature_2m,weather_code,wind_speed_10m,wind_direction_10m,surface_pressure" +
+    "&timezone=Asia%2FTokyo&forecast_days=7";
+}
+
+async function fetchAddress(lat, lon) {
+  try {
+    const url = `https://api.bigdatacloud.net/data/reverse-geocode-client?latitude=${lat}&longitude=${lon}&localityLanguage=ja`;
+    const res = await fetch(url);
+    const data = await res.json();
+    const pref = data.principalSubdivision || "";
+    const city = data.city || data.locality || "";
+    const addr = `${pref}${city}`;
+    return addr ? `📍 ${addr}` : "📍 現在地";
+  } catch (e) {
+    return "📍 現在地";
+  }
+}
+
+function getIcon(code) {
+  if (code === 0) return "☀️";
+  if (code <= 2) return "⛅";
+  if (code === 3) return "☁️";
+  if (code <= 48) return "🌫";
+  if (code <= 57) return "🌦";
+  if (code <= 67) return "☔";
+  if (code <= 77) return "⛄";
+  if (code <= 82) return "🌦";
+  if (code >= 85 && code <= 86) return "🌨";
+  if (code >= 95) return "⚡";
+  return "☁️";
+}
+
+function getDesc(code) {
+  if (code === 0) return "快晴";
+  if (code <= 2) return "晴れ";
+  if (code === 3) return "曇り";
+  if (code <= 48) return "霧";
+  if (code <= 57) return "霧雨";
+  if (code <= 67) return "雨";
+  if (code <= 77) return "雪";
+  if (code <= 82) return "にわか雨";
+  if (code >= 85 && code <= 86) return "にわか雪";
+  if (code >= 95) return "雷雨";
+  return "曇り";
+}
+
+function getWindDir(deg) {
+  const dirs = ["北", "北東", "東", "南東", "南", "南西", "西", "北西"];
+  return dirs[Math.round(deg / 45) % 8];
+}
+
+async function fetchWeather() {
+  const url = buildApiUrl(currentLat, currentLon);
+  setInfoText(`${locationLabel} の天気を取得中...`);
+  try {
+    const res = await fetch(url);
+    weatherData = await res.json();
+    const now = new Date();
+    updateTimeStr = `${now.getHours()}:${String(now.getMinutes()).padStart(2,'0')}`;
+    setInfoText(`${locationLabel} | 緯度 ${currentLat} / 経度 ${currentLon} (更新 ${updateTimeStr})`);
+  } catch (e) {
+    setInfoText("通信エラー: オフラインまたは取得失敗", true, 5000);
+  }
+}
+
+function updateLocationAndFetch() {
+  if (chkGps.checked) {
+    errorLockUntil = 0; // 新しくチェックを入れた時は前のロックを解除
+    setInfoText("GPSで現在地を取得中...");
+    if (!navigator.geolocation) {
+      setInfoText("エラー: このブラウザ環境ではGPSが利用できません（大阪府を表示）", true, 5000);
+      chkGps.checked = false;
+      currentLat = DEFAULT_LAT;
+      currentLon = DEFAULT_LON;
+      locationLabel = "大阪府（デフォルト）";
+      fetchWeather();
+      return;
+    }
+    navigator.geolocation.getCurrentPosition(
+      async (pos) => {
+        currentLat = pos.coords.latitude.toFixed(4);
+        currentLon = pos.coords.longitude.toFixed(4);
+        locationLabel = "📍 住所取得中...";
+        setInfoText(`住所と天気を取得中... (${currentLat}, ${currentLon})`);
+        locationLabel = await fetchAddress(currentLat, currentLon);
+        fetchWeather();
+      },
+      (err) => {
+        let reason = "位置情報の取得に失敗しました";
+        if (err.code === 1) reason = "失敗: 位置情報が拒否されました（ローカルファイルではなくHTTPS/GitHub Pagesで開く必要があります）";
+        else if (err.code === 2) reason = "失敗: 位置情報を特定できませんでした（GPS設定を確認）";
+        else if (err.code === 3) reason = "失敗: 位置情報の取得がタイムアウトしました";
+
+        // 5000ミリ秒（5秒間）赤文字で理由を固定表示
+        setInfoText(reason, true, 5000);
+
+        chkGps.checked = false;
+        try { localStorage.setItem('use_gps_mode', 'false'); } catch (e) {}
+        currentLat = DEFAULT_LAT;
+        currentLon = DEFAULT_LON;
+        locationLabel = "大阪府（デフォルト）";
+        fetchWeather();
+      },
+      { enableHighAccuracy: false, timeout: 10000 }
+    );
+  } else {
+    currentLat = DEFAULT_LAT;
+    currentLon = DEFAULT_LON;
+    locationLabel = "大阪府（デフォルト）";
+    fetchWeather();
+  }
+}
+
+function draw() {
+  ctx.fillStyle = "#18181b";
+  ctx.fillRect(0, 0, c.width, c.height);
+
+  const now = new Date();
+  const clockStr = `${String(now.getHours()).padStart(2,'0')}:${String(now.getMinutes()).padStart(2,'0')}:${String(now.getSeconds()).padStart(2,'0')}`;
+
+  if (!weatherData || !weatherData.current) {
+    ctx.fillStyle = "#8e8e93";
+    ctx.font = "bold 24px sans-serif";
+    ctx.textAlign = "center";
+    ctx.fillText(clockStr, 320, 210);
+    ctx.fillText("気象庁データ読み込み中...", 320, 255);
+    ctx.textAlign = "left";
+    return;
+  }
+
+  const cur = weatherData.current;
+  const hr = weatherData.hourly;
+  const day = weatherData.daily;
+
+  ctx.fillStyle = "#ffffff";
+  ctx.font = "bold 36px sans-serif";
+  ctx.fillText(`${getIcon(cur.weather_code)} ${cur.temperature_2m}℃`, 20, 48);
+
+  ctx.fillStyle = "#d1d1d6";
+  ctx.font = "bold 20px sans-serif";
+  ctx.fillText(`${getDesc(cur.weather_code)}`, 185, 45);
+
+  ctx.textAlign = "right";
+  ctx.fillStyle = "#64d2ff";
+  ctx.font = "bold 24px monospace";
+  ctx.fillText(clockStr, 620, 34);
+
+  ctx.fillStyle = "#a1a1aa";
+  ctx.font = "15px sans-serif";
+  ctx.fillText(`${getWindDir(cur.wind_direction_10m)}風 ${cur.wind_speed_10m}km/h | ${Math.round(cur.surface_pressure)}hPa | 更新${updateTimeStr}`, 620, 58);
+  ctx.textAlign = "left";
+
+  ctx.strokeStyle = "#2c2c2e";
+  ctx.lineWidth = 1;
+  ctx.beginPath(); ctx.moveTo(15, 72); ctx.lineTo(625, 72); ctx.stroke();
+
+  const startIdx = now.getHours();
+  const sliceTemps = hr.temperature_2m.slice(startIdx, startIdx + 24);
+  const sliceTimes = hr.time.slice(startIdx, startIdx + 24);
+  const sliceCodes = hr.weather_code.slice(startIdx, startIdx + 24);
+  const sliceProbs = hr.precipitation_probability.slice(startIdx, startIdx + 24);
+
+  const minT = Math.min(...sliceTemps);
+  const maxT = Math.max(...sliceTemps);
+  const rangeT = Math.max(maxT - minT, 3);
+
+  const gLeft = 45, gRight = 615, gTop = 105, gBottom = 215;
+  const gWidth = gRight - gLeft;
+  const gHeight = gBottom - gTop;
+
+  ctx.fillStyle = "#71717a";
+  ctx.font = "13px sans-serif";
+  ctx.textAlign = "right";
+  ctx.fillText(`${Math.ceil(maxT)}°`, gLeft - 8, gTop + 5);
+  ctx.fillText(`${Math.floor(minT)}°`, gLeft - 8, gBottom + 4);
+  ctx.textAlign = "left";
+
+  ctx.strokeStyle = "#27272a";
+  ctx.beginPath();
+  ctx.moveTo(gLeft, gTop); ctx.lineTo(gRight, gTop);
+  ctx.moveTo(gLeft, gBottom); ctx.lineTo(gRight, gBottom);
+  ctx.stroke();
+
+  ctx.strokeStyle = "#f4f4f5";
+  ctx.lineWidth = 3;
+  ctx.beginPath();
+  let maxPoint = null, minPoint = null;
+
+  sliceTemps.forEach((t, i) => {
+    const x = gLeft + (i / 23) * gWidth;
+    const y = gBottom - ((t - minT) / rangeT) * gHeight;
+    if (i === 0) ctx.moveTo(x, y);
+    else ctx.lineTo(x, y);
+
+    if (t === maxT && !maxPoint) maxPoint = { x, y, val: t };
+    if (t === minT && !minPoint) minPoint = { x, y, val: t };
+  });
+  ctx.stroke();
+
+  ctx.textAlign = "center";
+  if (maxPoint) {
+    ctx.fillStyle = "#ff453a";
+    ctx.beginPath(); ctx.arc(maxPoint.x, maxPoint.y, 4.5, 0, Math.PI * 2); ctx.fill();
+    ctx.font = "bold 15px sans-serif";
+    ctx.fillText(`${maxPoint.val}℃`, maxPoint.x, maxPoint.y - 10);
+  }
+  if (minPoint) {
+    ctx.fillStyle = "#32ade6";
+    ctx.beginPath(); ctx.arc(minPoint.x, minPoint.y, 4.5, 0, Math.PI * 2); ctx.fill();
+    ctx.font = "bold 15px sans-serif";
+    ctx.fillText(`${minPoint.val}℃`, minPoint.x, minPoint.y + 18);
+  }
+
+  for (let i = 0; i < 24; i += 3) {
+    const x = gLeft + (i / 23) * gWidth;
+    const hLabel = parseInt(sliceTimes[i].slice(11, 13), 10) + "時";
+    
+    ctx.fillStyle = "#a1a1aa";
+    ctx.font = "13px sans-serif";
+    ctx.fillText(hLabel, x, 245);
+
+    ctx.font = "22px sans-serif";
+    ctx.fillText(getIcon(sliceCodes[i]), x, 273);
+
+    const prob = sliceProbs[i];
+    ctx.fillStyle = prob >= 40 ? "#38bdf8" : "#71717a";
+    ctx.font = "bold 13px sans-serif";
+    ctx.fillText(`${prob}%`, x, 294);
+  }
+
+  const weekDays = ["日", "月", "火", "水", "木", "金", "土"];
+  const cardW = 82;
+  const startX = 18;
+
+  for (let d = 0; d < Math.min(day.time.length, 7); d++) {
+    const cx = startX + d * (cardW + 5);
+    const cy = 315;
+    const ch = 152;
+
+    ctx.fillStyle = d === 0 ? "#27272a" : "#1f1f23";
+    ctx.beginPath();
+    ctx.roundRect(cx, cy, cardW, ch, 8);
+    ctx.fill();
+
+    const dateObj = new Date(day.time[d] + "T00:00:00");
+    const m = dateObj.getMonth() + 1;
+    const dt = dateObj.getDate();
+    const wDay = weekDays[dateObj.getDay()];
+    const centerX = cx + cardW / 2;
+
+    ctx.fillStyle = dateObj.getDay() === 0 ? "#ff6b6b" : (dateObj.getDay() === 6 ? "#4dabf7" : "#e4e4e7");
+    ctx.font = "bold 13px sans-serif";
+    ctx.fillText(d === 0 ? "今日" : `${m}/${dt}(${wDay})`, centerX, cy + 20);
+
+    ctx.font = "26px sans-serif";
+    ctx.fillText(getIcon(day.weather_code[d]), centerX, cy + 54);
+
+    ctx.fillStyle = "#ff6b6b";
+    ctx.font = "bold 15px sans-serif";
+    ctx.fillText(`${Math.round(day.temperature_2m_max[d])}℃`, centerX, cy + 82);
+
+    ctx.fillStyle = "#4dabf7";
+    ctx.font = "bold 15px sans-serif";
+    ctx.fillText(`${Math.round(day.temperature_2m_min[d])}℃`, centerX, cy + 104);
+
+    const maxP = day.precipitation_probability_max[d];
+    ctx.fillStyle = maxP >= 40 ? "#38bdf8" : "#a1a1aa";
+    ctx.font = "13px sans-serif";
+    ctx.fillText(`☂${maxP}%`, centerX, cy + 132);
+  }
+  ctx.textAlign = "left";
+}
+
+draw();
+setInterval(draw, 1000);
+v.srcObject = c.captureStream(5);
+v.play().catch(() => {});
+
+chkGps.addEventListener('change', () => {
+  try { localStorage.setItem('use_gps_mode', chkGps.checked); } catch (e) {}
+  updateLocationAndFetch();
+});
+
+document.getElementById('btn-refresh').addEventListener('click', () => {
+  v.play().catch(() => {});
+  updateLocationAndFetch();
+});
+
+updateLocationAndFetch();
+timerId = setInterval(updateLocationAndFetch, 15 * 60 * 1000);
+</script>
+</body>
+</html>
