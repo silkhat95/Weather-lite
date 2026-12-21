@@ -6,12 +6,43 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="mobile-web-app-capable" content="yes">
-<meta name="theme-color" content="#0d0d0f">
+<meta name="color-scheme" content="dark light">
+<meta name="theme-color" id="meta-theme-color" content="#0d0d0f">
 <title>超軽量ライブ天気モニター</title>
 <style>
+  :root {
+    --bg-body: #f4f4f6;
+    --text-main: #18181b;
+    --bg-card: #ffffff;
+    --border-card: #e4e4e7;
+    --text-muted: #52525b;
+    --btn-secondary-bg: #e4e4e7;
+    --btn-secondary-text: #18181b;
+    --btn-secondary-border: #d4d4d8;
+    --video-bg: #ffffff;
+    --video-shadow: 0 4px 20px rgba(0, 0, 0, 0.12);
+    --error-color: #dc2626;
+  }
+
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg-body: #0d0d0f;
+      --text-main: #ffffff;
+      --bg-card: #1c1c1e;
+      --border-card: transparent;
+      --text-muted: #a1a1aa;
+      --btn-secondary-bg: #2c2c2e;
+      --btn-secondary-text: #ffffff;
+      --btn-secondary-border: #3a3a3c;
+      --video-bg: #161618;
+      --video-shadow: 0 4px 20px rgba(0, 0, 0, 0.6);
+      --error-color: #ff6b6b;
+    }
+  }
+
   html, body {
-    background: #0d0d0f;
-    color: #fff;
+    background: var(--bg-body);
+    color: var(--text-main);
     font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
     text-align: center;
     padding: 12px 8px;
@@ -21,6 +52,7 @@
     -webkit-user-select: none;
     user-select: none;
     -webkit-touch-callout: none;
+    transition: background-color 0.25s ease, color 0.25s ease;
   }
   .controls {
     max-width: 640px;
@@ -29,10 +61,12 @@
     justify-content: space-between;
     align-items: center;
     gap: 8px;
-    background: #1c1c1e;
+    background: var(--bg-card);
+    border: 1px solid var(--border-card);
     padding: 10px 12px;
     border-radius: 10px;
     box-sizing: border-box;
+    transition: background-color 0.25s ease, border-color 0.25s ease;
   }
   .gps-label {
     display: flex;
@@ -72,8 +106,9 @@
     opacity: 0.75;
   }
   button#btn-pip {
-    background: #2c2c2e;
-    border: 1px solid #3a3a3c;
+    background: var(--btn-secondary-bg);
+    color: var(--btn-secondary-text);
+    border: 1px solid var(--btn-secondary-border);
   }
   button#btn-pip.active {
     background: #30d158;
@@ -82,14 +117,14 @@
   }
   #info-bar {
     font-size: 13px;
-    color: #a1a1aa;
+    color: var(--text-muted);
     margin-bottom: 8px;
     line-height: 1.4;
     min-height: 20px;
     transition: color 0.2s;
   }
   #info-bar.error {
-    color: #ff6b6b;
+    color: var(--error-color);
     font-weight: bold;
   }
   canvas {
@@ -100,10 +135,11 @@
     max-width: 640px;
     height: auto;
     border-radius: 12px;
-    background: #161618;
-    box-shadow: 0 4px 20px rgba(0, 0, 0, 0.6);
+    background: var(--video-bg);
+    box-shadow: var(--video-shadow);
     pointer-events: none;
     -webkit-tap-highlight-color: transparent;
+    transition: background-color 0.25s ease, box-shadow 0.25s ease;
   }
   video::-webkit-media-controls,
   video::-webkit-media-controls-enclosure,
@@ -144,11 +180,85 @@ const v = document.getElementById('v');
 const chkGps = document.getElementById('chk-gps');
 const btnPip = document.getElementById('btn-pip');
 const infoBar = document.getElementById('info-bar');
+const metaThemeColor = document.getElementById('meta-theme-color');
 
 let weatherData = null;
 let updateTimeStr = "--:--";
 let timerId = null;
 let errorLockUntil = 0;
+
+// ダークモード判定とテーマカラー管理
+const darkModeMediaQuery = window.matchMedia('(prefers-color-scheme: dark)');
+let isDarkMode = darkModeMediaQuery.matches;
+
+const THEMES = {
+  dark: {
+    metaBg: "#0d0d0f",
+    canvasBg: "#18181b",
+    loadingText: "#8e8e93",
+    tempMain: "#ffffff",
+    descText: "#d1d1d6",
+    clockText: "#64d2ff",
+    subInfoText: "#a1a1aa",
+    divider: "#2c2c2e",
+    axisLabel: "#71717a",
+    gridLine: "#27272a",
+    graphLine: "#f4f4f5",
+    maxDot: "#ff453a",
+    minDot: "#32ade6",
+    hourLabel: "#a1a1aa",
+    probHigh: "#38bdf8",
+    probLow: "#71717a",
+    cardToday: "#27272a",
+    cardOther: "#1f1f23",
+    dayNormal: "#e4e4e7",
+    daySun: "#ff6b6b",
+    daySat: "#4dabf7",
+    dayMax: "#ff6b6b",
+    dayMin: "#4dabf7",
+    dayProbLow: "#a1a1aa"
+  },
+  light: {
+    metaBg: "#f4f4f6",
+    canvasBg: "#ffffff",
+    loadingText: "#71717a",
+    tempMain: "#18181b",
+    descText: "#3f3f46",
+    clockText: "#0284c7",
+    subInfoText: "#52525b",
+    divider: "#e4e4e7",
+    axisLabel: "#71717a",
+    gridLine: "#e4e4e7",
+    graphLine: "#27272a",
+    maxDot: "#dc2626",
+    minDot: "#0284c7",
+    hourLabel: "#52525b",
+    probHigh: "#0284c7",
+    probLow: "#71717a",
+    cardToday: "#e4e4e7",
+    cardOther: "#f4f4f5",
+    dayNormal: "#27272a",
+    daySun: "#dc2626",
+    daySat: "#2563eb",
+    dayMax: "#dc2626",
+    dayMin: "#2563eb",
+    dayProbLow: "#71717a"
+  }
+};
+
+function applyThemeColorMeta() {
+  if (metaThemeColor) {
+    metaThemeColor.setAttribute('content', isDarkMode ? THEMES.dark.metaBg : THEMES.light.metaBg);
+  }
+}
+
+applyThemeColorMeta();
+
+darkModeMediaQuery.addEventListener('change', (e) => {
+  isDarkMode = e.matches;
+  applyThemeColorMeta();
+  draw();
+});
 
 try {
   if (localStorage.getItem('use_gps_mode') === 'true') {
@@ -295,14 +405,16 @@ function updateLocationAndFetch() {
 }
 
 function draw() {
-  ctx.fillStyle = "#18181b";
+  const th = isDarkMode ? THEMES.dark : THEMES.light;
+
+  ctx.fillStyle = th.canvasBg;
   ctx.fillRect(0, 0, c.width, c.height);
 
   const now = new Date();
   const clockStr = `${String(now.getHours()).padStart(2,'0')}:${String(now.getMinutes()).padStart(2,'0')}:${String(now.getSeconds()).padStart(2,'0')}`;
 
   if (!weatherData || !weatherData.current) {
-    ctx.fillStyle = "#8e8e93";
+    ctx.fillStyle = th.loadingText;
     ctx.font = "bold 24px sans-serif";
     ctx.textAlign = "center";
     ctx.fillText(clockStr, 320, 210);
@@ -315,25 +427,25 @@ function draw() {
   const hr = weatherData.hourly;
   const day = weatherData.daily;
 
-  ctx.fillStyle = "#ffffff";
+  ctx.fillStyle = th.tempMain;
   ctx.font = "bold 36px sans-serif";
   ctx.fillText(`${getIcon(cur.weather_code)} ${cur.temperature_2m}℃`, 20, 48);
 
-  ctx.fillStyle = "#d1d1d6";
+  ctx.fillStyle = th.descText;
   ctx.font = "bold 20px sans-serif";
   ctx.fillText(`${getDesc(cur.weather_code)}`, 185, 45);
 
   ctx.textAlign = "right";
-  ctx.fillStyle = "#64d2ff";
+  ctx.fillStyle = th.clockText;
   ctx.font = "bold 24px monospace";
   ctx.fillText(clockStr, 620, 34);
 
-  ctx.fillStyle = "#a1a1aa";
+  ctx.fillStyle = th.subInfoText;
   ctx.font = "15px sans-serif";
   ctx.fillText(`${getWindDir(cur.wind_direction_10m)}風 ${cur.wind_speed_10m}km/h | ${Math.round(cur.surface_pressure)}hPa | 更新${updateTimeStr}`, 620, 58);
   ctx.textAlign = "left";
 
-  ctx.strokeStyle = "#2c2c2e";
+  ctx.strokeStyle = th.divider;
   ctx.lineWidth = 1;
   ctx.beginPath(); ctx.moveTo(15, 72); ctx.lineTo(625, 72); ctx.stroke();
 
@@ -351,20 +463,20 @@ function draw() {
   const gWidth = gRight - gLeft;
   const gHeight = gBottom - gTop;
 
-  ctx.fillStyle = "#71717a";
+  ctx.fillStyle = th.axisLabel;
   ctx.font = "13px sans-serif";
   ctx.textAlign = "right";
   ctx.fillText(`${Math.ceil(maxT)}°`, gLeft - 8, gTop + 5);
   ctx.fillText(`${Math.floor(minT)}°`, gLeft - 8, gBottom + 4);
   ctx.textAlign = "left";
 
-  ctx.strokeStyle = "#27272a";
+  ctx.strokeStyle = th.gridLine;
   ctx.beginPath();
   ctx.moveTo(gLeft, gTop); ctx.lineTo(gRight, gTop);
   ctx.moveTo(gLeft, gBottom); ctx.lineTo(gRight, gBottom);
   ctx.stroke();
 
-  ctx.strokeStyle = "#f4f4f5";
+  ctx.strokeStyle = th.graphLine;
   ctx.lineWidth = 3;
   ctx.beginPath();
   let maxPoint = null, minPoint = null;
@@ -382,13 +494,13 @@ function draw() {
 
   ctx.textAlign = "center";
   if (maxPoint) {
-    ctx.fillStyle = "#ff453a";
+    ctx.fillStyle = th.maxDot;
     ctx.beginPath(); ctx.arc(maxPoint.x, maxPoint.y, 4.5, 0, Math.PI * 2); ctx.fill();
     ctx.font = "bold 15px sans-serif";
     ctx.fillText(`${maxPoint.val}℃`, maxPoint.x, maxPoint.y - 10);
   }
   if (minPoint) {
-    ctx.fillStyle = "#32ade6";
+    ctx.fillStyle = th.minDot;
     ctx.beginPath(); ctx.arc(minPoint.x, minPoint.y, 4.5, 0, Math.PI * 2); ctx.fill();
     ctx.font = "bold 15px sans-serif";
     ctx.fillText(`${minPoint.val}℃`, minPoint.x, minPoint.y + 18);
@@ -398,7 +510,7 @@ function draw() {
     const x = gLeft + (i / 23) * gWidth;
     const hLabel = parseInt(sliceTimes[i].slice(11, 13), 10) + "時";
     
-    ctx.fillStyle = "#a1a1aa";
+    ctx.fillStyle = th.hourLabel;
     ctx.font = "13px sans-serif";
     ctx.fillText(hLabel, x, 245);
 
@@ -406,7 +518,7 @@ function draw() {
     ctx.fillText(getIcon(sliceCodes[i]), x, 273);
 
     const prob = sliceProbs[i];
-    ctx.fillStyle = prob >= 40 ? "#38bdf8" : "#71717a";
+    ctx.fillStyle = prob >= 40 ? th.probHigh : th.probLow;
     ctx.font = "bold 13px sans-serif";
     ctx.fillText(`${prob}%`, x, 294);
   }
@@ -420,7 +532,7 @@ function draw() {
     const cy = 315;
     const ch = 152;
 
-    ctx.fillStyle = d === 0 ? "#27272a" : "#1f1f23";
+    ctx.fillStyle = d === 0 ? th.cardToday : th.cardOther;
     ctx.beginPath();
     ctx.roundRect(cx, cy, cardW, ch, 8);
     ctx.fill();
@@ -431,23 +543,23 @@ function draw() {
     const wDay = weekDays[dateObj.getDay()];
     const centerX = cx + cardW / 2;
 
-    ctx.fillStyle = dateObj.getDay() === 0 ? "#ff6b6b" : (dateObj.getDay() === 6 ? "#4dabf7" : "#e4e4e7");
+    ctx.fillStyle = dateObj.getDay() === 0 ? th.daySun : (dateObj.getDay() === 6 ? th.daySat : th.dayNormal);
     ctx.font = "bold 13px sans-serif";
     ctx.fillText(d === 0 ? "今日" : `${m}/${dt}(${wDay})`, centerX, cy + 20);
 
     ctx.font = "26px sans-serif";
     ctx.fillText(getIcon(day.weather_code[d]), centerX, cy + 54);
 
-    ctx.fillStyle = "#ff6b6b";
+    ctx.fillStyle = th.dayMax;
     ctx.font = "bold 15px sans-serif";
     ctx.fillText(`${Math.round(day.temperature_2m_max[d])}℃`, centerX, cy + 82);
 
-    ctx.fillStyle = "#4dabf7";
+    ctx.fillStyle = th.dayMin;
     ctx.font = "bold 15px sans-serif";
     ctx.fillText(`${Math.round(day.temperature_2m_min[d])}℃`, centerX, cy + 104);
 
     const maxP = day.precipitation_probability_max[d];
-    ctx.fillStyle = maxP >= 40 ? "#38bdf8" : "#a1a1aa";
+    ctx.fillStyle = maxP >= 40 ? th.probHigh : th.dayProbLow;
     ctx.font = "13px sans-serif";
     ctx.fillText(`☂${maxP}%`, centerX, cy + 132);
   }
