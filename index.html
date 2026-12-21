@@ -2,33 +2,133 @@
 <html lang="ja">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="theme-color" content="#0d0d0f">
 <title>超軽量ライブ天気モニター</title>
 <style>
-  body { background:#0d0d0f; color:#fff; font-family:sans-serif; text-align:center; padding:12px 8px; margin:0; }
-  .controls { max-width:640px; margin:0 auto 10px auto; display:flex; justify-content:space-between; align-items:center; background:#1c1c1e; padding:10px 14px; border-radius:10px; box-sizing:border-box; }
-  .gps-label { display:flex; align-items:center; gap:10px; font-size:16px; font-weight:bold; cursor:pointer; padding:4px 0; }
-  .gps-label input[type="checkbox"] { width:22px; height:22px; accent-color:#007aff; cursor:pointer; }
-  button { font-size:14px; font-weight:bold; padding:10px 16px; background:#007aff; color:#fff; border:none; border-radius:8px; cursor:pointer; }
-  button:active { opacity:0.8; }
-  #info-bar { font-size:13px; color:#a1a1aa; margin-bottom:8px; line-height:1.4; min-height:20px; transition:color 0.2s; }
-  #info-bar.error { color:#ff6b6b; font-weight:bold; }
-  canvas { display:none; }
-  video { width:100%; max-width:640px; height:auto; border-radius:12px; background:#161618; box-shadow:0 4px 20px rgba(0,0,0,0.6); }
+  html, body {
+    background: #0d0d0f;
+    color: #fff;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    text-align: center;
+    padding: 12px 8px;
+    margin: 0;
+    overscroll-behavior: none;
+    touch-action: manipulation;
+    -webkit-user-select: none;
+    user-select: none;
+    -webkit-touch-callout: none;
+  }
+  .controls {
+    max-width: 640px;
+    margin: 0 auto 10px auto;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 8px;
+    background: #1c1c1e;
+    padding: 10px 12px;
+    border-radius: 10px;
+    box-sizing: border-box;
+  }
+  .gps-label {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 15px;
+    font-weight: bold;
+    cursor: pointer;
+    padding: 4px 0;
+    white-space: nowrap;
+  }
+  .gps-label input[type="checkbox"] {
+    width: 20px;
+    height: 20px;
+    accent-color: #007aff;
+    cursor: pointer;
+    margin: 0;
+  }
+  .btn-group {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+  button {
+    font-size: 13px;
+    font-weight: bold;
+    padding: 9px 13px;
+    background: #007aff;
+    color: #fff;
+    border: none;
+    border-radius: 8px;
+    cursor: pointer;
+    white-space: nowrap;
+    -webkit-tap-highlight-color: transparent;
+  }
+  button:active {
+    opacity: 0.75;
+  }
+  button#btn-pip {
+    background: #2c2c2e;
+    border: 1px solid #3a3a3c;
+  }
+  button#btn-pip.active {
+    background: #30d158;
+    color: #000;
+    border-color: #30d158;
+  }
+  #info-bar {
+    font-size: 13px;
+    color: #a1a1aa;
+    margin-bottom: 8px;
+    line-height: 1.4;
+    min-height: 20px;
+    transition: color 0.2s;
+  }
+  #info-bar.error {
+    color: #ff6b6b;
+    font-weight: bold;
+  }
+  canvas {
+    display: none;
+  }
+  video {
+    width: 100%;
+    max-width: 640px;
+    height: auto;
+    border-radius: 12px;
+    background: #161618;
+    box-shadow: 0 4px 20px rgba(0, 0, 0, 0.6);
+    pointer-events: none;
+    -webkit-tap-highlight-color: transparent;
+  }
+  video::-webkit-media-controls,
+  video::-webkit-media-controls-enclosure,
+  video::-webkit-media-controls-panel,
+  video::-webkit-media-controls-start-playback-button {
+    display: none !important;
+    -webkit-appearance: none;
+  }
 </style>
 </head>
 <body>
   <div class="controls">
     <label class="gps-label" for="chk-gps">
       <input type="checkbox" id="chk-gps">
-      <span>📍 現在地を使用する</span>
+      <span>📍 現在地を使用</span>
     </label>
-    <button id="btn-refresh">手動更新</button>
+    <div class="btn-group">
+      <button id="btn-pip" type="button">🪟 PiP</button>
+      <button id="btn-refresh" type="button">手動更新</button>
+    </div>
   </div>
   <div id="info-bar">データ読み込み中...</div>
 
   <canvas id="c" width="640" height="480"></canvas>
-  <video id="v" playsinline muted autoplay controls></video>
+  <video id="v" playsinline webkit-playsinline muted autoplay disableRemotePlayback></video>
 
 <script>
 const DEFAULT_LAT = 34.686344;
@@ -42,12 +142,13 @@ const c = document.getElementById('c');
 const ctx = c.getContext('2d');
 const v = document.getElementById('v');
 const chkGps = document.getElementById('chk-gps');
+const btnPip = document.getElementById('btn-pip');
 const infoBar = document.getElementById('info-bar');
 
 let weatherData = null;
 let updateTimeStr = "--:--";
 let timerId = null;
-let errorLockUntil = 0; // エラー表示を上書きしないためのロック期限
+let errorLockUntil = 0;
 
 try {
   if (localStorage.getItem('use_gps_mode') === 'true') {
@@ -57,7 +158,7 @@ try {
 
 function setInfoText(text, isError = false, holdMs = 0) {
   if (!isError && Date.now() < errorLockUntil) {
-    return; // エラー表示のロック期間中は通常メッセージで上書きしない
+    return;
   }
   infoBar.innerText = text;
   if (isError) {
@@ -148,7 +249,7 @@ async function fetchWeather() {
 
 function updateLocationAndFetch() {
   if (chkGps.checked) {
-    errorLockUntil = 0; // 新しくチェックを入れた時は前のロックを解除
+    errorLockUntil = 0;
     setInfoText("GPSで現在地を取得中...");
     if (!navigator.geolocation) {
       setInfoText("エラー: このブラウザ環境ではGPSが利用できません（大阪府を表示）", true, 5000);
@@ -174,7 +275,6 @@ function updateLocationAndFetch() {
         else if (err.code === 2) reason = "失敗: 位置情報を特定できませんでした（GPS設定を確認）";
         else if (err.code === 3) reason = "失敗: 位置情報の取得がタイムアウトしました";
 
-        // 5000ミリ秒（5秒間）赤文字で理由を固定表示
         setInfoText(reason, true, 5000);
 
         chkGps.checked = false;
@@ -354,18 +454,64 @@ function draw() {
   ctx.textAlign = "left";
 }
 
+function ensureVideoPlay() {
+  if (v && v.paused) {
+    v.play().catch(() => {});
+  }
+}
+
 draw();
 setInterval(draw, 1000);
 v.srcObject = c.captureStream(5);
 v.play().catch(() => {});
 
+document.addEventListener('pointerdown', ensureVideoPlay, { passive: true });
+document.addEventListener('visibilitychange', () => {
+  if (!document.hidden) ensureVideoPlay();
+});
+
+async function togglePiP() {
+  try {
+    ensureVideoPlay();
+    if (document.pictureInPictureElement) {
+      await document.exitPictureInPicture();
+      return;
+    }
+    if (v.webkitSupportsPresentationMode && typeof v.webkitSetPresentationMode === 'function') {
+      const nextMode = v.webkitPresentationMode === 'picture-in-picture' ? 'inline' : 'picture-in-picture';
+      v.webkitSetPresentationMode(nextMode);
+      return;
+    }
+    if (document.pictureInPictureEnabled && typeof v.requestPictureInPicture === 'function') {
+      await v.requestPictureInPicture();
+      return;
+    }
+    setInfoText("この環境ではPiP（小窓表示）に対応していません", true, 4000);
+  } catch (err) {
+    setInfoText("PiPの起動に失敗しました（動画の再生開始後にお試しください）", true, 4000);
+  }
+}
+
+btnPip.addEventListener('click', togglePiP);
+
+v.addEventListener('enterpictureinpicture', () => btnPip.classList.add('active'));
+v.addEventListener('leavepictureinpicture', () => btnPip.classList.remove('active'));
+v.addEventListener('webkitpresentationmodechanged', () => {
+  if (v.webkitPresentationMode === 'picture-in-picture') {
+    btnPip.classList.add('active');
+  } else {
+    btnPip.classList.remove('active');
+  }
+});
+
 chkGps.addEventListener('change', () => {
   try { localStorage.setItem('use_gps_mode', chkGps.checked); } catch (e) {}
+  ensureVideoPlay();
   updateLocationAndFetch();
 });
 
 document.getElementById('btn-refresh').addEventListener('click', () => {
-  v.play().catch(() => {});
+  ensureVideoPlay();
   updateLocationAndFetch();
 });
 
