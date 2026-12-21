@@ -472,7 +472,9 @@ document.addEventListener('visibilitychange', () => {
 
 async function togglePiP() {
   try {
-    ensureVideoPlay();
+    if (v.paused) {
+      await v.play().catch(() => {});
+    }
     if (document.pictureInPictureElement) {
       await document.exitPictureInPicture();
       return;
@@ -482,13 +484,24 @@ async function togglePiP() {
       v.webkitSetPresentationMode(nextMode);
       return;
     }
-    if (document.pictureInPictureEnabled && typeof v.requestPictureInPicture === 'function') {
+    if (typeof v.requestPictureInPicture === 'function') {
       await v.requestPictureInPicture();
+      return;
+    }
+    if (document.documentElement.requestFullscreen && !document.fullscreenElement) {
+      await document.documentElement.requestFullscreen();
+      setInfoText("PiP非対応のため全画面モードで起動しました（ホームボタンで小窓化できる場合があります）", false, 5000);
       return;
     }
     setInfoText("この環境ではPiP（小窓表示）に対応していません", true, 4000);
   } catch (err) {
-    setInfoText("PiPの起動に失敗しました（動画の再生開始後にお試しください）", true, 4000);
+    if (err && err.name === 'NotAllowedError') {
+      setInfoText("失敗: 端末の「設定＞アプリ＞Chrome＞ピクチャーインピクチャー」が許可されているか確認してください", true, 6000);
+    } else if (err && err.name === 'InvalidStateError') {
+      setInfoText("失敗: 動画の読み込み完了前です。1秒後に再度お試しください", true, 4000);
+    } else {
+      setInfoText(`PiP起動エラー: ${err.name || err.message || '非対応'}`, true, 5000);
+    }
   }
 }
 
