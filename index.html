@@ -6,40 +6,33 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="mobile-web-app-capable" content="yes">
-<meta name="color-scheme" content="dark light">
-<meta name="theme-color" id="meta-theme-color" content="#0d0d0f">
+<meta name="theme-color" content="#0d0d0f" id="meta-theme-color">
 <title>超軽量ライブ天気モニター</title>
 <style>
   :root {
     --bg-body: #f4f4f6;
-    --text-main: #18181b;
     --bg-card: #ffffff;
-    --border-card: #e4e4e7;
-    --text-muted: #52525b;
-    --btn-secondary-bg: #e4e4e7;
-    --btn-secondary-text: #18181b;
-    --btn-secondary-border: #d4d4d8;
-    --video-bg: #ffffff;
-    --video-shadow: 0 4px 20px rgba(0, 0, 0, 0.12);
-    --error-color: #dc2626;
+    --bg-btn-sub: #e4e4e7;
+    --border-btn-sub: #d4d4d8;
+    --text-main: #18181b;
+    --text-sub: #52525b;
+    --bg-video: #ffffff;
+    --shadow-card: 0 2px 10px rgba(0, 0, 0, 0.08);
+    --shadow-video: 0 4px 20px rgba(0, 0, 0, 0.12);
   }
-
   @media (prefers-color-scheme: dark) {
     :root {
       --bg-body: #0d0d0f;
-      --text-main: #ffffff;
       --bg-card: #1c1c1e;
-      --border-card: transparent;
-      --text-muted: #a1a1aa;
-      --btn-secondary-bg: #2c2c2e;
-      --btn-secondary-text: #ffffff;
-      --btn-secondary-border: #3a3a3c;
-      --video-bg: #161618;
-      --video-shadow: 0 4px 20px rgba(0, 0, 0, 0.6);
-      --error-color: #ff6b6b;
+      --bg-btn-sub: #2c2c2e;
+      --border-btn-sub: #3a3a3c;
+      --text-main: #ffffff;
+      --text-sub: #a1a1aa;
+      --bg-video: #161618;
+      --shadow-card: none;
+      --shadow-video: 0 4px 20px rgba(0, 0, 0, 0.6);
     }
   }
-
   html, body {
     background: var(--bg-body);
     color: var(--text-main);
@@ -52,7 +45,7 @@
     -webkit-user-select: none;
     user-select: none;
     -webkit-touch-callout: none;
-    transition: background-color 0.25s ease, color 0.25s ease;
+    transition: background-color 0.2s, color 0.2s;
   }
   .controls {
     max-width: 640px;
@@ -62,11 +55,10 @@
     align-items: center;
     gap: 8px;
     background: var(--bg-card);
-    border: 1px solid var(--border-card);
     padding: 10px 12px;
     border-radius: 10px;
     box-sizing: border-box;
-    transition: background-color 0.25s ease, border-color 0.25s ease;
+    box-shadow: var(--shadow-card);
   }
   .gps-label {
     display: flex;
@@ -105,10 +97,10 @@
   button:active {
     opacity: 0.75;
   }
-  button#btn-pip {
-    background: var(--btn-secondary-bg);
-    color: var(--btn-secondary-text);
-    border: 1px solid var(--btn-secondary-border);
+  button.btn-secondary {
+    background: var(--bg-btn-sub);
+    color: var(--text-main);
+    border: 1px solid var(--border-btn-sub);
   }
   button#btn-pip.active {
     background: #30d158;
@@ -117,14 +109,14 @@
   }
   #info-bar {
     font-size: 13px;
-    color: var(--text-muted);
+    color: var(--text-sub);
     margin-bottom: 8px;
     line-height: 1.4;
     min-height: 20px;
     transition: color 0.2s;
   }
   #info-bar.error {
-    color: var(--error-color);
+    color: #ef4444;
     font-weight: bold;
   }
   canvas {
@@ -135,11 +127,12 @@
     max-width: 640px;
     height: auto;
     border-radius: 12px;
-    background: var(--video-bg);
-    box-shadow: var(--video-shadow);
+    background: var(--bg-video);
+    box-shadow: var(--shadow-video);
     pointer-events: none;
     -webkit-tap-highlight-color: transparent;
-    transition: background-color 0.25s ease, box-shadow 0.25s ease;
+    display: block;
+    margin: 0 auto;
   }
   video::-webkit-media-controls,
   video::-webkit-media-controls-enclosure,
@@ -147,6 +140,17 @@
   video::-webkit-media-controls-start-playback-button {
     display: none !important;
     -webkit-appearance: none;
+  }
+  .bottom-actions {
+    max-width: 640px;
+    margin: 12px auto 0 auto;
+    display: flex;
+    justify-content: center;
+  }
+  #btn-force-gps {
+    width: 100%;
+    padding: 12px 16px;
+    font-size: 14px;
   }
 </style>
 </head>
@@ -157,7 +161,7 @@
       <span>📍 現在地を使用</span>
     </label>
     <div class="btn-group">
-      <button id="btn-pip" type="button">🪟 PiP</button>
+      <button id="btn-pip" class="btn-secondary" type="button">🪟 PiP</button>
       <button id="btn-refresh" type="button">手動更新</button>
     </div>
   </div>
@@ -166,9 +170,15 @@
   <canvas id="c" width="640" height="480"></canvas>
   <video id="v" playsinline webkit-playsinline muted autoplay disableRemotePlayback></video>
 
+  <div class="bottom-actions">
+    <button id="btn-force-gps" class="btn-secondary" type="button">🔄 位置情報を更新</button>
+  </div>
+
 <script>
 const DEFAULT_LAT = 34.686344;
 const DEFAULT_LON = 135.520037;
+const CACHE_KEY_GPS = 'last_gps_cache';
+const OS_POWER_SAVE_CACHE_MS = 15 * 60 * 1000;
 
 let currentLat = DEFAULT_LAT;
 let currentLon = DEFAULT_LON;
@@ -179,6 +189,7 @@ const ctx = c.getContext('2d');
 const v = document.getElementById('v');
 const chkGps = document.getElementById('chk-gps');
 const btnPip = document.getElementById('btn-pip');
+const btnForceGps = document.getElementById('btn-force-gps');
 const infoBar = document.getElementById('info-bar');
 const metaThemeColor = document.getElementById('meta-theme-color');
 
@@ -187,84 +198,108 @@ let updateTimeStr = "--:--";
 let timerId = null;
 let errorLockUntil = 0;
 
-// ダークモード判定とテーマカラー管理
-const darkModeMediaQuery = window.matchMedia('(prefers-color-scheme: dark)');
-let isDarkMode = darkModeMediaQuery.matches;
+const darkMediaQuery = window.matchMedia('(prefers-color-scheme: dark)');
+let isDarkMode = darkMediaQuery.matches;
 
 const THEMES = {
   dark: {
-    metaBg: "#0d0d0f",
-    canvasBg: "#18181b",
+    bg: "#18181b",
     loadingText: "#8e8e93",
     tempMain: "#ffffff",
     descText: "#d1d1d6",
     clockText: "#64d2ff",
-    subInfoText: "#a1a1aa",
+    subText: "#a1a1aa",
     divider: "#2c2c2e",
-    axisLabel: "#71717a",
+    axisText: "#71717a",
     gridLine: "#27272a",
     graphLine: "#f4f4f5",
     maxDot: "#ff453a",
     minDot: "#32ade6",
-    hourLabel: "#a1a1aa",
     probHigh: "#38bdf8",
     probLow: "#71717a",
     cardToday: "#27272a",
     cardOther: "#1f1f23",
-    dayNormal: "#e4e4e7",
     daySun: "#ff6b6b",
     daySat: "#4dabf7",
-    dayMax: "#ff6b6b",
-    dayMin: "#4dabf7",
-    dayProbLow: "#a1a1aa"
+    dayNormal: "#e4e4e7",
+    cardMax: "#ff6b6b",
+    cardMin: "#4dabf7",
+    cardProbLow: "#a1a1aa"
   },
   light: {
-    metaBg: "#f4f4f6",
-    canvasBg: "#ffffff",
+    bg: "#ffffff",
     loadingText: "#71717a",
     tempMain: "#18181b",
     descText: "#3f3f46",
     clockText: "#0284c7",
-    subInfoText: "#52525b",
+    subText: "#52525b",
     divider: "#e4e4e7",
-    axisLabel: "#71717a",
+    axisText: "#71717a",
     gridLine: "#e4e4e7",
-    graphLine: "#27272a",
+    graphLine: "#18181b",
     maxDot: "#dc2626",
     minDot: "#0284c7",
-    hourLabel: "#52525b",
     probHigh: "#0284c7",
     probLow: "#71717a",
     cardToday: "#e4e4e7",
     cardOther: "#f4f4f5",
-    dayNormal: "#27272a",
     daySun: "#dc2626",
     daySat: "#2563eb",
-    dayMax: "#dc2626",
-    dayMin: "#2563eb",
-    dayProbLow: "#71717a"
+    dayNormal: "#18181b",
+    cardMax: "#dc2626",
+    cardMin: "#2563eb",
+    cardProbLow: "#52525b"
   }
 };
 
-function applyThemeColorMeta() {
+function applyThemeColor() {
+  isDarkMode = darkMediaQuery.matches;
   if (metaThemeColor) {
-    metaThemeColor.setAttribute('content', isDarkMode ? THEMES.dark.metaBg : THEMES.light.metaBg);
+    metaThemeColor.setAttribute('content', isDarkMode ? '#0d0d0f' : '#f4f4f6');
   }
+  draw();
 }
 
-applyThemeColorMeta();
-
-darkModeMediaQuery.addEventListener('change', (e) => {
-  isDarkMode = e.matches;
-  applyThemeColorMeta();
-  draw();
-});
+if (typeof darkMediaQuery.addEventListener === 'function') {
+  darkMediaQuery.addEventListener('change', applyThemeColor);
+} else if (typeof darkMediaQuery.addListener === 'function') {
+  darkMediaQuery.addListener(applyThemeColor);
+}
 
 try {
   if (localStorage.getItem('use_gps_mode') === 'true') {
     chkGps.checked = true;
   }
 } catch (e) {}
+
+function saveGpsCache(lat, lon, label) {
+  try {
+    localStorage.setItem(CACHE_KEY_GPS, JSON.stringify({ lat, lon, label, ts: Date.now() }));
+  } catch (e) {}
+}
+
+function loadGpsCache() {
+  try {
+    const raw = localStorage.getItem(CACHE_KEY_GPS);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw);
+    if (parsed && parsed.lat && parsed.lon) return parsed;
+  } catch (e) {}
+  return null;
+}
+
+function applyFallbackLocation() {
+  const cached = loadGpsCache();
+  if (cached) {
+    currentLat = cached.lat;
+    currentLon = cached.lon;
+    locationLabel = cached.label || "📍 現在地（履歴）";
+  } else {
+    currentLat = DEFAULT_LAT;
+    currentLon = DEFAULT_LON;
+    locationLabel = "大阪府（デフォルト）";
+  }
+}
 
 function setInfoText(text, isError = false, holdMs = 0) {
   if (!isError && Date.now() < errorLockUntil) {
@@ -357,19 +392,27 @@ async function fetchWeather() {
   }
 }
 
-function updateLocationAndFetch() {
-  if (chkGps.checked) {
-    errorLockUntil = 0;
-    setInfoText("GPSで現在地を取得中...");
+function updateLocationAndFetch(forceFresh = false) {
+  if (chkGps.checked || forceFresh) {
+    if (!forceFresh) {
+      errorLockUntil = 0;
+      setInfoText("現在地を取得中...");
+    } else {
+      setInfoText("端末の位置情報を新規取得中...");
+    }
+
     if (!navigator.geolocation) {
-      setInfoText("エラー: このブラウザ環境ではGPSが利用できません（大阪府を表示）", true, 5000);
-      chkGps.checked = false;
-      currentLat = DEFAULT_LAT;
-      currentLon = DEFAULT_LON;
-      locationLabel = "大阪府（デフォルト）";
+      applyFallbackLocation();
       fetchWeather();
       return;
     }
+
+    const geoOptions = {
+      enableHighAccuracy: false,
+      timeout: 15000,
+      maximumAge: forceFresh ? 0 : OS_POWER_SAVE_CACHE_MS
+    };
+
     navigator.geolocation.getCurrentPosition(
       async (pos) => {
         currentLat = pos.coords.latitude.toFixed(4);
@@ -377,24 +420,21 @@ function updateLocationAndFetch() {
         locationLabel = "📍 住所取得中...";
         setInfoText(`住所と天気を取得中... (${currentLat}, ${currentLon})`);
         locationLabel = await fetchAddress(currentLat, currentLon);
+        saveGpsCache(currentLat, currentLon, locationLabel);
         fetchWeather();
       },
       (err) => {
-        let reason = "位置情報の取得に失敗しました";
-        if (err.code === 1) reason = "失敗: 位置情報が拒否されました（ローカルファイルではなくHTTPS/GitHub Pagesで開く必要があります）";
-        else if (err.code === 2) reason = "失敗: 位置情報を特定できませんでした（GPS設定を確認）";
-        else if (err.code === 3) reason = "失敗: 位置情報の取得がタイムアウトしました";
-
-        setInfoText(reason, true, 5000);
-
-        chkGps.checked = false;
-        try { localStorage.setItem('use_gps_mode', 'false'); } catch (e) {}
-        currentLat = DEFAULT_LAT;
-        currentLon = DEFAULT_LON;
-        locationLabel = "大阪府（デフォルト）";
+        applyFallbackLocation();
+        if (!forceFresh) {
+          let reason = "位置情報の取得に失敗したため履歴を使用します";
+          if (err.code === 1) reason = "位置情報が拒否されました（設定を確認してください）";
+          else if (err.code === 2) reason = "位置情報を特定できなかったため履歴を使用します";
+          else if (err.code === 3) reason = "測位タイムアウトのため履歴の位置を使用します";
+          setInfoText(reason, true, 4000);
+        }
         fetchWeather();
       },
-      { enableHighAccuracy: false, timeout: 10000 }
+      geoOptions
     );
   } else {
     currentLat = DEFAULT_LAT;
@@ -405,16 +445,16 @@ function updateLocationAndFetch() {
 }
 
 function draw() {
-  const th = isDarkMode ? THEMES.dark : THEMES.light;
+  const t = isDarkMode ? THEMES.dark : THEMES.light;
 
-  ctx.fillStyle = th.canvasBg;
+  ctx.fillStyle = t.bg;
   ctx.fillRect(0, 0, c.width, c.height);
 
   const now = new Date();
   const clockStr = `${String(now.getHours()).padStart(2,'0')}:${String(now.getMinutes()).padStart(2,'0')}:${String(now.getSeconds()).padStart(2,'0')}`;
 
   if (!weatherData || !weatherData.current) {
-    ctx.fillStyle = th.loadingText;
+    ctx.fillStyle = t.loadingText;
     ctx.font = "bold 24px sans-serif";
     ctx.textAlign = "center";
     ctx.fillText(clockStr, 320, 210);
@@ -427,25 +467,25 @@ function draw() {
   const hr = weatherData.hourly;
   const day = weatherData.daily;
 
-  ctx.fillStyle = th.tempMain;
+  ctx.fillStyle = t.tempMain;
   ctx.font = "bold 36px sans-serif";
   ctx.fillText(`${getIcon(cur.weather_code)} ${cur.temperature_2m}℃`, 20, 48);
 
-  ctx.fillStyle = th.descText;
+  ctx.fillStyle = t.descText;
   ctx.font = "bold 20px sans-serif";
   ctx.fillText(`${getDesc(cur.weather_code)}`, 185, 45);
 
   ctx.textAlign = "right";
-  ctx.fillStyle = th.clockText;
+  ctx.fillStyle = t.clockText;
   ctx.font = "bold 24px monospace";
   ctx.fillText(clockStr, 620, 34);
 
-  ctx.fillStyle = th.subInfoText;
+  ctx.fillStyle = t.subText;
   ctx.font = "15px sans-serif";
   ctx.fillText(`${getWindDir(cur.wind_direction_10m)}風 ${cur.wind_speed_10m}km/h | ${Math.round(cur.surface_pressure)}hPa | 更新${updateTimeStr}`, 620, 58);
   ctx.textAlign = "left";
 
-  ctx.strokeStyle = th.divider;
+  ctx.strokeStyle = t.divider;
   ctx.lineWidth = 1;
   ctx.beginPath(); ctx.moveTo(15, 72); ctx.lineTo(625, 72); ctx.stroke();
 
@@ -463,44 +503,44 @@ function draw() {
   const gWidth = gRight - gLeft;
   const gHeight = gBottom - gTop;
 
-  ctx.fillStyle = th.axisLabel;
+  ctx.fillStyle = t.axisText;
   ctx.font = "13px sans-serif";
   ctx.textAlign = "right";
   ctx.fillText(`${Math.ceil(maxT)}°`, gLeft - 8, gTop + 5);
   ctx.fillText(`${Math.floor(minT)}°`, gLeft - 8, gBottom + 4);
   ctx.textAlign = "left";
 
-  ctx.strokeStyle = th.gridLine;
+  ctx.strokeStyle = t.gridLine;
   ctx.beginPath();
   ctx.moveTo(gLeft, gTop); ctx.lineTo(gRight, gTop);
   ctx.moveTo(gLeft, gBottom); ctx.lineTo(gRight, gBottom);
   ctx.stroke();
 
-  ctx.strokeStyle = th.graphLine;
+  ctx.strokeStyle = t.graphLine;
   ctx.lineWidth = 3;
   ctx.beginPath();
   let maxPoint = null, minPoint = null;
 
-  sliceTemps.forEach((t, i) => {
+  sliceTemps.forEach((tempVal, i) => {
     const x = gLeft + (i / 23) * gWidth;
-    const y = gBottom - ((t - minT) / rangeT) * gHeight;
+    const y = gBottom - ((tempVal - minT) / rangeT) * gHeight;
     if (i === 0) ctx.moveTo(x, y);
     else ctx.lineTo(x, y);
 
-    if (t === maxT && !maxPoint) maxPoint = { x, y, val: t };
-    if (t === minT && !minPoint) minPoint = { x, y, val: t };
+    if (tempVal === maxT && !maxPoint) maxPoint = { x, y, val: tempVal };
+    if (tempVal === minT && !minPoint) minPoint = { x, y, val: tempVal };
   });
   ctx.stroke();
 
   ctx.textAlign = "center";
   if (maxPoint) {
-    ctx.fillStyle = th.maxDot;
+    ctx.fillStyle = t.maxDot;
     ctx.beginPath(); ctx.arc(maxPoint.x, maxPoint.y, 4.5, 0, Math.PI * 2); ctx.fill();
     ctx.font = "bold 15px sans-serif";
     ctx.fillText(`${maxPoint.val}℃`, maxPoint.x, maxPoint.y - 10);
   }
   if (minPoint) {
-    ctx.fillStyle = th.minDot;
+    ctx.fillStyle = t.minDot;
     ctx.beginPath(); ctx.arc(minPoint.x, minPoint.y, 4.5, 0, Math.PI * 2); ctx.fill();
     ctx.font = "bold 15px sans-serif";
     ctx.fillText(`${minPoint.val}℃`, minPoint.x, minPoint.y + 18);
@@ -510,7 +550,7 @@ function draw() {
     const x = gLeft + (i / 23) * gWidth;
     const hLabel = parseInt(sliceTimes[i].slice(11, 13), 10) + "時";
     
-    ctx.fillStyle = th.hourLabel;
+    ctx.fillStyle = t.subText;
     ctx.font = "13px sans-serif";
     ctx.fillText(hLabel, x, 245);
 
@@ -518,7 +558,7 @@ function draw() {
     ctx.fillText(getIcon(sliceCodes[i]), x, 273);
 
     const prob = sliceProbs[i];
-    ctx.fillStyle = prob >= 40 ? th.probHigh : th.probLow;
+    ctx.fillStyle = prob >= 40 ? t.probHigh : t.probLow;
     ctx.font = "bold 13px sans-serif";
     ctx.fillText(`${prob}%`, x, 294);
   }
@@ -532,7 +572,7 @@ function draw() {
     const cy = 315;
     const ch = 152;
 
-    ctx.fillStyle = d === 0 ? th.cardToday : th.cardOther;
+    ctx.fillStyle = d === 0 ? t.cardToday : t.cardOther;
     ctx.beginPath();
     ctx.roundRect(cx, cy, cardW, ch, 8);
     ctx.fill();
@@ -543,23 +583,23 @@ function draw() {
     const wDay = weekDays[dateObj.getDay()];
     const centerX = cx + cardW / 2;
 
-    ctx.fillStyle = dateObj.getDay() === 0 ? th.daySun : (dateObj.getDay() === 6 ? th.daySat : th.dayNormal);
+    ctx.fillStyle = dateObj.getDay() === 0 ? t.daySun : (dateObj.getDay() === 6 ? t.daySat : t.dayNormal);
     ctx.font = "bold 13px sans-serif";
     ctx.fillText(d === 0 ? "今日" : `${m}/${dt}(${wDay})`, centerX, cy + 20);
 
     ctx.font = "26px sans-serif";
     ctx.fillText(getIcon(day.weather_code[d]), centerX, cy + 54);
 
-    ctx.fillStyle = th.dayMax;
+    ctx.fillStyle = t.cardMax;
     ctx.font = "bold 15px sans-serif";
     ctx.fillText(`${Math.round(day.temperature_2m_max[d])}℃`, centerX, cy + 82);
 
-    ctx.fillStyle = th.dayMin;
+    ctx.fillStyle = t.cardMin;
     ctx.font = "bold 15px sans-serif";
     ctx.fillText(`${Math.round(day.temperature_2m_min[d])}℃`, centerX, cy + 104);
 
     const maxP = day.precipitation_probability_max[d];
-    ctx.fillStyle = maxP >= 40 ? th.probHigh : th.dayProbLow;
+    ctx.fillStyle = maxP >= 40 ? t.probHigh : t.cardProbLow;
     ctx.font = "13px sans-serif";
     ctx.fillText(`☂${maxP}%`, centerX, cy + 132);
   }
@@ -572,7 +612,7 @@ function ensureVideoPlay() {
   }
 }
 
-draw();
+applyThemeColor();
 setInterval(draw, 1000);
 v.srcObject = c.captureStream(5);
 v.play().catch(() => {});
@@ -602,19 +642,9 @@ async function togglePiP() {
     }
     if (document.documentElement.requestFullscreen && !document.fullscreenElement) {
       await document.documentElement.requestFullscreen();
-      setInfoText("PiP非対応のため全画面モードで起動しました（ホームボタンで小窓化できる場合があります）", false, 5000);
       return;
     }
-    setInfoText("この環境ではPiP（小窓表示）に対応していません", true, 4000);
-  } catch (err) {
-    if (err && err.name === 'NotAllowedError') {
-      setInfoText("失敗: 端末の「設定＞アプリ＞Chrome＞ピクチャーインピクチャー」が許可されているか確認してください", true, 6000);
-    } else if (err && err.name === 'InvalidStateError') {
-      setInfoText("失敗: 動画の読み込み完了前です。1秒後に再度お試しください", true, 4000);
-    } else {
-      setInfoText(`PiP起動エラー: ${err.name || err.message || '非対応'}`, true, 5000);
-    }
-  }
+  } catch (err) {}
 }
 
 btnPip.addEventListener('click', togglePiP);
@@ -632,16 +662,21 @@ v.addEventListener('webkitpresentationmodechanged', () => {
 chkGps.addEventListener('change', () => {
   try { localStorage.setItem('use_gps_mode', chkGps.checked); } catch (e) {}
   ensureVideoPlay();
-  updateLocationAndFetch();
+  updateLocationAndFetch(false);
 });
 
 document.getElementById('btn-refresh').addEventListener('click', () => {
   ensureVideoPlay();
-  updateLocationAndFetch();
+  updateLocationAndFetch(false);
 });
 
-updateLocationAndFetch();
-timerId = setInterval(updateLocationAndFetch, 15 * 60 * 1000);
+btnForceGps.addEventListener('click', () => {
+  ensureVideoPlay();
+  updateLocationAndFetch(true);
+});
+
+updateLocationAndFetch(false);
+timerId = setInterval(() => updateLocationAndFetch(false), OS_POWER_SAVE_CACHE_MS);
 </script>
 </body>
 </html>
